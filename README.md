@@ -69,9 +69,9 @@ In the web build, the speech bubbles and the talk prompt are HTML over the
 game canvas, instead of the Defold GUI the other builds use. HTML brings what
 the browser can do: its fonts can show Japanese, and other languages too,
 without adding fonts to the game, and the UI can use vector graphics in SVG,
-as the bubbles' shapes already do, so it stays sharp at any size. Lua sends what to show with `html5.run`, and the page
-reports only mouse clicks and hovers back; the keyboard and gamepad stay with
-the game. The canvas stretches to fill the page, and the overlay follows it,
+as the bubbles' shapes already do, so it stays sharp at any size. Lua sends
+what to show with `html5.run`, and the page reports only mouse clicks and
+hovers back; the keyboard and gamepad stay with the game. The canvas stretches to fill the page, and the overlay follows it,
 with sizes in percent of the canvas height, so the bubbles scale with the
 window. The page side is in
 [`Machi/bundle/web/hud/`](Machi/bundle/web/hud) and the Lua side in
