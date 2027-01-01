@@ -1,8 +1,8 @@
 # Machi: notes for coding agents
 
 "Machi" is a codename. The game is an isometric-style 3D game, played with a
-gamepad or keyboard, set in a 1980s American town and a cyberpunk-style
-future world. Targets: desktop, web (HTML5) and consoles.
+gamepad or keyboard, set in a town with roads and buildings. Targets: desktop,
+web (HTML5) and consoles.
 
 ## Layout
 
