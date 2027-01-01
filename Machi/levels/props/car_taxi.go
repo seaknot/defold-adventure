@@ -1,0 +1,15 @@
+embedded_components {
+  id: "model"
+  type: "model"
+  data: "mesh: \"/assets/props/kaykit_city/car_taxi.glb\"\n"
+  "name: \"{{NAME}}\"\n"
+  "materials {\n"
+  "  name: \"M_PROP\"\n"
+  "  material: \"/levels/props/prop.material\"\n"
+  "  textures {\n"
+  "    sampler: \"tex0\"\n"
+  "    texture: \"/assets/props/kaykit_city/citybits_texture.png\"\n"
+  "  }\n"
+  "}\n"
+  ""
+}

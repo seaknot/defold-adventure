@@ -1,0 +1,10 @@
+animations {
+  animation: "/assets/characters/animations/idle.glb"
+}
+animations {
+  animation: "/assets/characters/animations/walk.glb"
+}
+animations {
+  animation: "/assets/characters/animations/run.glb"
+}
+skeleton: "/assets/characters/Protagonist_A.glb"

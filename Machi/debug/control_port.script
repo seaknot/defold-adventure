@@ -1,0 +1,349 @@
+-- Debug control port: drive the game from the command line.
+--
+-- Debug builds only, and only reachable from this machine. Send text
+-- commands, one per line, for example:
+--
+--   printf 'hold move_right 2\nwait 2\nstate\nbye\n' | nc 127.0.0.1 7878
+--
+-- Commands run in order; "wait" delays the ones after it. Each command gets
+-- one reply line starting with "ok" or "error". Send "help" for the list.
+
+go.property("port", 7878)
+-- Game object with the player script (component id "player").
+go.property("player", hash("/player"))
+-- Game object with the dialog box (component id "gui").
+go.property("dialog", hash("/dialog"))
+
+local story = require "story.story"
+local strings = require "text.strings"
+local options = require "debug.options"
+
+local HELP = [[commands:
+  hold <action> [seconds] [value]  press an input action (value 0..1, default 1),
+                                   released after <seconds> if given
+  release <action>|all             release held actions
+  wait <seconds>                   delay the following commands
+  state                            player position, facing (deg) and animation
+  teleport <x> <y>                 move the player (no collision check)
+  goto <x> <y> [run]               walk (or run) there along a path; "state"
+                                   shows path=0 once it has arrived
+  click <fx> <fy>                  left-click at a window position given as
+                                   fractions (0..1) from the bottom left
+  dialog                           what the dialog box shows; talk with
+                                   "hold interact 0.1", pick a choice with
+                                   "hold move_down 0.1"
+  new_game                         start the story over (erases the save)
+  language <code>                  switch the text's language (en, ja); the
+                                   dialog box changes when it next updates
+  show [<item> on|off]             what the debug menu (hold debug_menu 0.1)
+                                   shows, or switch an item: grid, path
+  bye                              close the connection
+actions are the ids in input/game.input_binding, e.g. move_up, stick_right, run]]
+
+local DEBUG_INPUT = hash("debug_input")
+local DEBUG_QUERY = hash("debug_query")
+local DEBUG_STATE = hash("debug_state")
+local DEBUG_DIALOG = hash("debug_dialog")
+local MOVE_TO = hash("move_to")
+local MOVE_TO_RESULT = hash("move_to_result")
+
+-- Seconds to wait for the player to answer "state".
+local QUERY_TIMEOUT = 1
+
+local function send(self, line)
+	if self.client then
+		self.client:send(line .. "\n")
+	end
+end
+
+local function player_url(self)
+	return msg.url(nil, self.player, "player")
+end
+
+-- Input goes to the debug menu first, which passes on what it doesn't use.
+local function post_input(self, action)
+	action.forward = player_url(self)
+	msg.post("#menu", DEBUG_INPUT, action)
+end
+
+local function set_action(self, action_id, value, pressed)
+	post_input(self, {
+		action_id = action_id,
+		value = pressed and value or 0,
+		pressed = pressed,
+		released = not pressed,
+	})
+end
+
+local function release(self, action_id)
+	self.held[action_id] = nil
+	set_action(self, action_id, 0, false)
+end
+
+local function release_all(self)
+	for action_id in pairs(self.held) do
+		release(self, action_id)
+	end
+end
+
+local function close_client(self)
+	release_all(self)
+	if self.client then
+		self.client:close()
+	end
+	self.client = nil
+	self.client_closed = false
+	self.queue = {}
+	self.buffer = ""
+	self.wait_until = 0
+	self.awaiting = nil
+end
+
+local COMMANDS = {}
+
+function COMMANDS.language(self, args)
+	if not args[1] then
+		return send(self, "error usage: language <code>")
+	end
+	send(self, "ok " .. strings.set_language(args[1]))
+end
+
+function COMMANDS.help(self)
+	for line in HELP:gmatch("[^\n]+") do
+		send(self, line)
+	end
+	send(self, "ok")
+end
+
+function COMMANDS.hold(self, args)
+	if not args[1] then
+		return send(self, "error usage: hold <action> [seconds] [value]")
+	end
+	local action_id = hash(args[1])
+	local seconds = tonumber(args[2])
+	local value = tonumber(args[3]) or 1
+	self.held[action_id] = { remaining = seconds }
+	set_action(self, action_id, value, true)
+	send(self, "ok")
+end
+
+function COMMANDS.release(self, args)
+	if args[1] == "all" then
+		release_all(self)
+	elseif args[1] then
+		release(self, hash(args[1]))
+	else
+		return send(self, "error usage: release <action>|all")
+	end
+	send(self, "ok")
+end
+
+function COMMANDS.wait(self, args)
+	local seconds = tonumber(args[1])
+	if not seconds then
+		return send(self, "error usage: wait <seconds>")
+	end
+	self.wait_until = self.time + seconds
+	send(self, "ok")
+end
+
+function COMMANDS.state(self)
+	self.awaiting = self.time + QUERY_TIMEOUT
+	msg.post(player_url(self), DEBUG_QUERY)
+end
+
+function COMMANDS.dialog(self)
+	self.awaiting = self.time + QUERY_TIMEOUT
+	msg.post(msg.url(nil, self.dialog, "gui"), DEBUG_QUERY)
+end
+
+function COMMANDS.new_game(self)
+	send(self, story.reset() and "ok" or "error can't save")
+end
+
+function COMMANDS.teleport(self, args)
+	local x, y = tonumber(args[1]), tonumber(args[2])
+	if not (x and y) then
+		return send(self, "error usage: teleport <x> <y>")
+	end
+	local p = go.get_position(self.player)
+	go.set_position(vmath.vector3(x, y, p.z), self.player)
+	send(self, "ok")
+end
+
+function COMMANDS.click(self, args)
+	local fx, fy = tonumber(args[1]), tonumber(args[2])
+	if not (fx and fy) then
+		return send(self, "error usage: click <fx> <fy>")
+	end
+	local w, h = window.get_size()
+	local action = {
+		action_id = hash("touch"), value = 1, screen_x = fx * w, screen_y = fy * h,
+		x = fx * sys.get_config_int("display.width"), y = fy * sys.get_config_int("display.height"),
+	}
+	action.pressed, action.released = true, false
+	post_input(self, action)
+	action.pressed, action.released, action.value = false, true, 0
+	post_input(self, action)
+	send(self, string.format("ok screen %.0f,%.0f of %dx%d", fx * w, fy * h, w, h))
+end
+
+-- "goto" is a reserved word in LuaJIT, so it needs the bracket form.
+COMMANDS["goto"] = function(self, args)
+	local x, y = tonumber(args[1]), tonumber(args[2])
+	if not (x and y) then
+		return send(self, "error usage: goto <x> <y> [run]")
+	end
+	self.awaiting = self.time + QUERY_TIMEOUT
+	msg.post(player_url(self), MOVE_TO, { position = vmath.vector3(x, y, 0), run = args[3] == "run" })
+end
+
+function COMMANDS.show(self, args)
+	if args[1] then
+		local known = false
+		for _, item in ipairs(options.items) do
+			known = known or item.key == args[1]
+		end
+		if not known or (args[2] ~= "on" and args[2] ~= "off") then
+			return send(self, "error usage: show [<item> on|off]")
+		end
+		options[args[1]] = args[2] == "on"
+	end
+	send(self, "ok " .. options.describe())
+end
+
+function COMMANDS.bye(self)
+	send(self, "ok bye")
+	close_client(self)
+end
+
+local function run(self, line)
+	local words = {}
+	for w in line:gmatch("%S+") do
+		words[#words + 1] = w
+	end
+	if #words == 0 then
+		return
+	end
+	local name = table.remove(words, 1)
+	local command = COMMANDS[name]
+	if command then
+		command(self, words)
+	else
+		send(self, "error unknown command '" .. name .. "' (try help)")
+	end
+end
+
+function init(self)
+	self.held = {}
+	self.time = 0
+	self.client = nil
+	self.queue = {}
+	self.buffer = ""
+	self.wait_until = 0
+	if not sys.get_engine_info().is_debug then
+		return
+	end
+	-- Core LuaSocket calls (the socket.bind helper lives in a Lua layer that
+	-- Defold doesn't load by default). pcall: no TCP sockets in HTML5 builds.
+	local ok, server, err = pcall(function()
+		local s, e = socket.tcp()
+		if not s then return nil, e end
+		s:setoption("reuseaddr", true)
+		local bound, be = s:bind("127.0.0.1", self.port)
+		if not bound then s:close() return nil, be end
+		local listening, le = s:listen(4)
+		if not listening then s:close() return nil, le end
+		return s
+	end)
+	if not ok or not server then
+		print("control port: can't listen on 127.0.0.1:" .. self.port .. ": " .. tostring(ok and err or server))
+		return
+	end
+	server:settimeout(0)
+	self.server = server
+	print("control port: listening on 127.0.0.1:" .. self.port)
+end
+
+local function read_client(self)
+	while self.client and not self.client_closed do
+		local line, err, partial = self.client:receive("*l")
+		if line then
+			self.queue[#self.queue + 1] = self.buffer .. line
+			self.buffer = ""
+		elseif err == "closed" then
+			-- The sender is done; finish its queued commands, then close.
+			self.client_closed = true
+		else
+			self.buffer = self.buffer .. (partial or "")
+			return
+		end
+	end
+end
+
+function update(self, dt)
+	if not self.server then
+		return
+	end
+	self.time = self.time + dt
+
+	local incoming = self.server:accept()
+	if incoming then
+		close_client(self) -- one client at a time; a new one replaces the old
+		incoming:settimeout(0)
+		self.client = incoming
+	end
+
+	read_client(self)
+
+	for action_id, h in pairs(self.held) do
+		if h.remaining then
+			h.remaining = h.remaining - dt
+			if h.remaining <= 0 then
+				release(self, action_id)
+			end
+		end
+	end
+
+	if self.awaiting and self.time > self.awaiting then
+		self.awaiting = nil
+		send(self, "error no answer")
+	end
+	while #self.queue > 0 and not self.awaiting and self.time >= self.wait_until do
+		run(self, table.remove(self.queue, 1))
+	end
+	if self.client_closed and #self.queue == 0 and not self.awaiting and self.time >= self.wait_until then
+		close_client(self)
+	end
+end
+
+function on_message(self, message_id, message)
+	if message_id == DEBUG_STATE and self.awaiting then
+		self.awaiting = nil
+		local p = message.position
+		local anim = tostring(message.anim):match("%[(.-)%]") or tostring(message.anim)
+		send(self, string.format("ok x=%.3f y=%.3f z=%.3f facing=%.1f anim=%s path=%d",
+			p.x, p.y, p.z, message.facing, anim, message.path or 0))
+	elseif message_id == DEBUG_DIALOG and self.awaiting then
+		self.awaiting = nil
+		send(self, "ok " .. message.text)
+	elseif message_id == MOVE_TO_RESULT and self.awaiting then
+		self.awaiting = nil
+		if message.ok then
+			local points = {}
+			for _, w in ipairs(message.waypoints) do
+				points[#points + 1] = string.format("(%.2f,%.2f)", w.x, w.y)
+			end
+			send(self, string.format("ok %d waypoints: %s", message.count, table.concat(points, " ")))
+		else
+			send(self, "error " .. tostring(message.reason))
+		end
+	end
+end
+
+function final(self)
+	close_client(self)
+	if self.server then
+		self.server:close()
+	end
+end

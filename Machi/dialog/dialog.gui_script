@@ -1,0 +1,474 @@
+-- The speech bubbles and the "Talk to ..." prompt. Levels need
+-- dialog/dialog.go with the id "dialog".
+--
+-- A line is in a bubble above its speaker's head, the choices in another
+-- above the player's (placed by dialog/bubble_layout.lua). Older ones
+-- move up, in the order they were said.
+--
+-- Messages: "dialog_open" { dialog, speaker, position, gamepad } shows a
+-- dialog (hashed id from story/dialogs.csv) and takes the input until it's
+-- over, then replies "dialog_closed". `speaker` is the NPC's game object id
+-- and `position` where the player stands. "dialog_prompt"
+-- { dialog, gamepad } shows the prompt for that dialog's speaker, or hides
+-- it without `dialog`.
+--
+-- Loads the saved story at the start and saves it after each dialog.
+--
+-- Up and down pick a choice, interact confirms it or continues. With the
+-- mouse, click a choice, or anywhere to continue.
+--
+-- In web builds the bubbles and the prompt are HTML over the canvas
+-- (dialog/html_view.lua) instead of these GUI nodes.
+
+local bubble_layout = require "dialog.bubble_layout"
+local html_view = require "dialog.html_view"
+local projection = require "camera.projection"
+local registry = require "npc.registry"
+local runner = require "dialog.runner"
+local story = require "story.story"
+local strings = require "text.strings"
+local view = require "dialog.view"
+
+local DIALOG_OPEN = hash("dialog_open")
+local DIALOG_PROMPT = hash("dialog_prompt")
+local DEBUG_INPUT = hash("debug_input")
+local DEBUG_QUERY = hash("debug_query")
+
+local INTERACT = hash("interact")
+local TOUCH = hash("touch")
+local KEY_STEPS = { [hash("move_up")] = -1, [hash("move_down")] = 1 }
+local STICK_STEPS = { [hash("stick_up")] = -1, [hash("stick_down")] = 1 }
+-- The stick moves the selection once when tilted past the first value, and
+-- again only after returning below the second.
+local STICK_ON, STICK_OFF = 0.6, 0.3
+
+-- The top of a character's head, above their feet (m).
+local HEAD_HEIGHT = 1.8
+
+local COLOR_CHOICE = vmath.vector4(0.52, 0.5, 0.48, 1)
+local COLOR_SELECTED = vmath.vector4(1, 1, 1, 1)
+local COLOR_REPLY = "#ffffff"
+-- How much of its color past text keeps.
+local PAST_ALPHA = 0.6
+
+-- Bubble sizes, in the GUI's units (1280 x 720, see game.project). The
+-- width is in dialog.gui.
+local GUI_W, GUI_H = 1280, 720
+local PADDING = 16
+local ROW_SPACE = 8
+local HEAD_GAP = 26
+local MARGIN = 14
+local PAST_SPACE = 6
+-- The tail stays this far from the bubble's corners.
+local TAIL_INSET = 30
+-- Space left between the tail and the head.
+local TAIL_GAP = 10
+
+local function parse_color(hex, alpha)
+	local function channel(i) return tonumber(hex:sub(i, i + 1), 16) / 255 end
+	return vmath.vector4(channel(2), channel(4), channel(6), alpha)
+end
+
+-- Puts text nodes in a bubble, one under another, and makes the bubble
+-- (pivot: top left) as high as they need. Returns its width and height.
+local function stack_texts(box, nodes)
+	local font = gui.get_font_resource("dialog")
+	local h = PADDING
+	for _, node in ipairs(nodes) do
+		local size, position = gui.get_size(node), gui.get_position(node)
+		size.y = resource.get_text_metrics(font, gui.get_text(node), { width = size.x, line_break = true }).height
+		position.y = -h
+		gui.set_size(node, size)
+		gui.set_position(node, position)
+		h = h + size.y + ROW_SPACE
+	end
+	h = h - ROW_SPACE + PADDING
+	local size = gui.get_size(box)
+	size.y = h
+	gui.set_size(box, size)
+	return size.x, h
+end
+
+-- Fills in { box, name, text } nodes from a bubble of the view. `extra` is
+-- a text node to add below, or nil. Returns the width and height.
+local function fill_bubble(nodes, bubble, color, alpha, extra)
+	local texts = {}
+	gui.set_enabled(nodes.name, bubble.name ~= nil)
+	if bubble.name then
+		gui.set_text(nodes.name, bubble.name)
+		texts[1] = nodes.name
+	end
+	gui.set_text(nodes.text, bubble.text)
+	gui.set_color(nodes.text, parse_color(color, alpha))
+	texts[#texts + 1] = nodes.text
+	texts[#texts + 1] = extra
+	return stack_texts(nodes.box, texts)
+end
+
+-- From fractions of the window (top left) to the GUI's units, y down. The
+-- GUI is scaled to fit and centered when the window isn't 16:9.
+local function to_gui(anchor)
+	if not anchor then
+		return nil
+	end
+	local w, h = window.get_size()
+	local scale = math.min(w / GUI_W, h / GUI_H)
+	return {
+		x = GUI_W / 2 + (anchor.x - 0.5) * w / scale,
+		y = GUI_H / 2 + (anchor.y - 0.5) * h / scale,
+	}
+end
+
+-- Adds the bubbles up to index `last` to a layout column, as past ones, on
+-- nodes from the pool.
+local function add_past(self, column, bubbles, last, color)
+	for i = 1, last do
+		self.past_used = self.past_used + 1
+		local nodes = self.past_nodes[self.past_used]
+		local w, h = fill_bubble(nodes, bubbles[i], color, PAST_ALPHA)
+		column.w = w
+		table.insert(column.bubbles, { h = h, order = bubbles[i].order, past = true, box = nodes.box })
+	end
+end
+
+-- The choices, with the arrow at the selected one.
+local function draw_choices(self, d)
+	local shown = {}
+	for i, node in ipairs(self.choice_nodes) do
+		gui.set_enabled(node, d.choices[i] ~= nil)
+		if d.choices[i] then
+			gui.set_text(node, d.choices[i])
+			gui.set_color(node, i == d.selected and COLOR_SELECTED or COLOR_CHOICE)
+			shown[i] = node
+		end
+	end
+	local w, h = stack_texts(self.reply.box, shown)
+	local line = resource.get_text_metrics(gui.get_font_resource("dialog"), "X").height
+	local arrow = gui.get_position(self.arrow)
+	arrow.y = gui.get_position(shown[d.selected]).y - line / 2
+	gui.set_position(self.arrow, arrow)
+	return w, h
+end
+
+-- Points a bubble's tail down at the head at `anchor`, or hides it.
+local function draw_tail(tail, bubble, w, anchor)
+	local bottom = bubble.y + bubble.h
+	local length = anchor and anchor.y - TAIL_GAP - bottom or 0
+	gui.set_enabled(tail, length > 0)
+	if length > 0 then
+		local size = gui.get_size(tail)
+		size.y = length
+		gui.set_size(tail, size)
+		local x = math.max(TAIL_INSET, math.min(w - TAIL_INSET, anchor.x - bubble.x))
+		gui.set_position(tail, vmath.vector3(x, -bubble.h, 0))
+	end
+end
+
+local function draw_bubbles(self, d)
+	self.past_used = 0
+	local columns = {}
+	gui.set_enabled(self.speech.box, d.speech ~= nil)
+	gui.set_enabled(self.reply.box, #d.choices > 0)
+	if d.speech then
+		local list, color = d.speech.bubbles, d.speech.color
+		local column = { anchor = to_gui(d.speech.anchor), bubbles = {} }
+		gui.set_enabled(self.continue, d.continue ~= nil)
+		gui.set_text(self.continue, d.continue or "")
+		add_past(self, column, list, #list - 1, color)
+		local w, h = fill_bubble(self.speech, list[#list], color, 1, d.continue and self.continue)
+		column.w = w
+		table.insert(column.bubbles, { h = h, order = list[#list].order, box = self.speech.box, tail = self.speech.tail })
+		columns[1] = column
+	end
+	local reply = { anchor = to_gui(d.reply.anchor), bubbles = {} }
+	if reply.anchor then
+		add_past(self, reply, d.reply.bubbles, #d.reply.bubbles, COLOR_REPLY)
+	end
+	if #d.choices > 0 then
+		local w, h = draw_choices(self, d)
+		reply.w = w
+		table.insert(reply.bubbles, { h = h, order = math.huge, box = self.reply.box, tail = self.reply.tail })
+	end
+	if #reply.bubbles > 0 then
+		columns[#columns + 1] = reply
+	end
+	bubble_layout.place(columns, GUI_W, GUI_H, HEAD_GAP, MARGIN, PAST_SPACE)
+
+	for _, column in ipairs(columns) do
+		for _, b in ipairs(column.bubbles) do
+			gui.set_position(b.box, vmath.vector3(b.x, GUI_H - b.y, 0))
+			if b.tail then
+				draw_tail(b.tail, b, column.w, column.anchor)
+			end
+		end
+	end
+	for i, nodes in ipairs(self.past_nodes) do
+		gui.set_enabled(nodes.box, i <= self.past_used)
+	end
+end
+
+local function draw_gui(self, v)
+	gui.set_enabled(self.prompt, v.prompt ~= nil)
+	gui.set_text(self.prompt_text, v.prompt or "")
+	if v.dialog then
+		draw_bubbles(self, v.dialog)
+	else
+		gui.set_enabled(self.speech.box, false)
+		gui.set_enabled(self.reply.box, false)
+		for _, nodes in ipairs(self.past_nodes) do
+			gui.set_enabled(nodes.box, false)
+		end
+	end
+end
+
+local function close_if_finished(self)
+	if self.runner:is_finished() then
+		self.runner = nil
+		story.save()
+		msg.post(".", "release_input_focus")
+		msg.post(self.opener, "dialog_closed")
+	end
+end
+
+-- The head of someone standing at x, y, as view.lua wants it, or nil.
+local function head_anchor(x, y)
+	local sx, sy = projection.to_screen(vmath.vector3(x, y, HEAD_HEIGHT))
+	if not sx then
+		return nil
+	end
+	-- Rounded, so nothing is redrawn for tiny camera moves.
+	local function round(v) return math.floor(v * 1000 + 0.5) / 1000 end
+	return { x = round(sx), y = round(1 - sy) }
+end
+
+-- The NPC who says the current line: the one being talked to, or another
+-- one in the level whose dialog has that name. Nil if there's none.
+local function find_speaker(self)
+	local line = self.runner:current_line()
+	local own = not line or line.speaker == self.runner.dialog.name
+	for _, npc in ipairs(registry.npcs) do
+		if own then
+			if npc.id == self.speaker then
+				return npc
+			end
+		elseif npc.dialog then
+			local dialog = story.find_dialog(npc.dialog)
+			if dialog and dialog.name == line.speaker then
+				return npc
+			end
+		end
+	end
+	return nil
+end
+
+local function same(a, b)
+	return a == b or (a ~= nil and b ~= nil and a.x == b.x and a.y == b.y)
+end
+
+-- Finds the heads on screen again. Returns true if one has moved.
+local function update_anchors(self)
+	local npc = find_speaker(self)
+	local anchor = npc and head_anchor(npc.x, npc.y)
+	local player = self.player_position and head_anchor(self.player_position.x, self.player_position.y)
+	local moved = not same(anchor, self.anchor) or not same(player, self.player_anchor)
+	self.anchor, self.player_anchor = anchor, player
+	return moved
+end
+
+local function refresh(self)
+	if self.runner then
+		update_anchors(self) -- the speaker may have changed
+	end
+	self.view = view.build(self)
+	if self.html then
+		self.html:show(self.view)
+	else
+		draw_gui(self, self.view)
+	end
+end
+
+local function open(self, dialog, opener, speaker, position)
+	self.runner = runner.new(dialog)
+	self.opener = opener
+	self.speaker = speaker
+	self.player_position = position
+	self.selected = 1
+	self.stick_held = {}
+	msg.post(".", "acquire_input_focus")
+	close_if_finished(self)
+end
+
+local function advance(self)
+	self.runner:advance(self.selected)
+	self.selected = 1
+	close_if_finished(self)
+end
+
+local function move_selection(self, step)
+	local count = #self.runner:choices()
+	if count > 0 then
+		self.selected = (self.selected - 1 + step) % count + 1
+	end
+end
+
+local function choice_at(self, x, y)
+	if self.html then
+		return nil -- the GUI nodes are hidden; the page reports its clicks
+	end
+	for i in ipairs(self.runner:choices()) do
+		if gui.pick_node(self.choice_nodes[i], x, y) then
+			return i
+		end
+	end
+	return nil
+end
+
+-- Shared by on_input and the debug control port.
+local function handle_input(self, action_id, action)
+	if not self.runner then
+		return
+	end
+	if action_id then
+		self.gamepad = action.gamepad ~= nil
+	end
+	if action_id == nil then
+		-- Mouse movement: select the choice under the pointer.
+		self.selected = action.x and choice_at(self, action.x, action.y) or self.selected
+	elseif KEY_STEPS[action_id] then
+		if action.pressed then
+			move_selection(self, KEY_STEPS[action_id])
+		end
+	elseif STICK_STEPS[action_id] then
+		local tilt = action.released and 0 or action.value
+		if tilt > STICK_ON and not self.stick_held[action_id] then
+			self.stick_held[action_id] = true
+			move_selection(self, STICK_STEPS[action_id])
+		elseif tilt < STICK_OFF then
+			self.stick_held[action_id] = nil
+		end
+	elseif action_id == INTERACT and action.pressed then
+		advance(self)
+	elseif action_id == TOUCH and action.pressed then
+		local choice = choice_at(self, action.x, action.y)
+		if choice then
+			self.selected = choice
+			advance(self)
+		elseif #self.runner:choices() == 0 then
+			advance(self)
+		end
+	end
+	refresh(self)
+end
+
+function init(self)
+	strings.detect()
+	story.load()
+	self.html = html_view.available() and html_view.new() or nil
+	self.speech = {
+		box = gui.get_node("speech"),
+		tail = gui.get_node("speech_tail"),
+		name = gui.get_node("name"),
+		text = gui.get_node("text"),
+	}
+	self.reply = { box = gui.get_node("reply"), tail = gui.get_node("reply_tail") }
+	self.arrow = gui.get_node("arrow")
+	self.continue = gui.get_node("continue")
+	-- Copies of one bubble, for what was said before.
+	local template = gui.get_node("past")
+	self.past_nodes = {}
+	for i = 1, 2 * view.MAX_PAST do
+		local nodes = gui.clone_tree(template)
+		self.past_nodes[i] = { box = nodes[hash("past")], name = nodes[hash("past_name")], text = nodes[hash("past_text")] }
+	end
+	gui.set_enabled(template, false)
+	self.prompt = gui.get_node("prompt")
+	self.prompt_text = gui.get_node("prompt_text")
+	self.choice_nodes = {}
+	for i = 1, runner.MAX_CHOICES do
+		self.choice_nodes[i] = gui.get_node("choice" .. i)
+	end
+	if self.html then
+		for _, node in ipairs({ self.speech.box, self.reply.box, self.prompt }) do
+			gui.set_enabled(node, false)
+		end
+		for _, nodes in ipairs(self.past_nodes) do
+			gui.set_enabled(nodes.box, false)
+		end
+	end
+	refresh(self)
+end
+
+-- Mouse actions on the HTML bubbles (see dialog/html_view.lua).
+local function handle_html_action(self, action)
+	if not self.runner then
+		return
+	end
+	local count = #self.runner:choices()
+	local index = tonumber(action.index)
+	local valid = index and index >= 1 and index <= count
+	if action.type == "hover" and valid then
+		self.selected = index
+	elseif action.type == "choose" and valid then
+		self.selected = index
+		advance(self)
+	elseif action.type == "continue" and count == 0 then
+		advance(self)
+	end
+	refresh(self)
+end
+
+function update(self, dt)
+	-- The camera may still be moving.
+	if self.runner and update_anchors(self) then
+		refresh(self)
+	end
+	if self.html then
+		for _, action in ipairs(self.html:poll()) do
+			handle_html_action(self, action)
+		end
+	end
+end
+
+function on_input(self, action_id, action)
+	handle_input(self, action_id, action)
+	return true -- nothing else reacts while a dialog is open
+end
+
+-- What's on screen, as one line for the debug control port.
+local function describe(self)
+	local d = self.view.dialog
+	if not d then
+		return self.view.prompt and "prompt: " .. self.view.prompt or "closed"
+	end
+	local parts = {}
+	if d.speech then
+		local list = d.speech.bubbles
+		parts[1] = strings.get(self.runner:current_line().speaker) .. ": " .. list[#list].text
+	end
+	for i, choice in ipairs(d.choices) do
+		parts[#parts + 1] = (i == d.selected and "> " or "  ") .. choice
+	end
+	return table.concat(parts, " | ")
+end
+
+function on_message(self, message_id, message, sender)
+	if message_id == DIALOG_OPEN then
+		local dialog = story.find_dialog(message.dialog)
+		self.gamepad = message.gamepad
+		if dialog then
+			open(self, dialog, sender, message.speaker, message.position)
+		else
+			print("dialog: not in story/dialogs.csv: " .. tostring(message.dialog))
+			msg.post(sender, "dialog_closed")
+		end
+		refresh(self)
+	elseif message_id == DIALOG_PROMPT then
+		self.gamepad = message.gamepad
+		self.prompt_dialog = message.dialog and story.find_dialog(message.dialog)
+		refresh(self)
+	elseif message_id == DEBUG_INPUT then
+		handle_input(self, message.action_id, message)
+	elseif message_id == DEBUG_QUERY then
+		msg.post(sender, "debug_dialog", { text = describe(self) })
+	end
+end

@@ -1,0 +1,11 @@
+images {
+  image: "/assets/ui/bubble_box.png"
+}
+images {
+  image: "/assets/ui/bubble_tail.png"
+}
+images {
+  image: "/assets/ui/bubble_arrow.png"
+}
+margin: 2
+extrude_borders: 2

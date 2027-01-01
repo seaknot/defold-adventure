@@ -1,0 +1,6 @@
+# Defold command-line builder (large binary, download per version)
+tools/bob/*.jar
+tools/bob/luajit-64-*
+
+# Bundles (e.g. the HTML5 build)
+/build/

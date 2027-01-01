@@ -1,0 +1,37 @@
+#version 140
+
+// Bends a block piece to its cell of the irregular grid. The piece's X and Y
+// (-0.5 to 0.5) blend between the cell's corners; Z only stretches. The game
+// object's scale isn't used for X and Y: it's for the bounding box, which
+// must hold the bent piece or the engine culls it too early.
+
+in highp vec4 position;
+in mediump vec3 normal;
+
+out mediump vec3 var_normal;
+
+uniform vs_uniforms
+{
+    highp mat4 mtx_world;
+    highp mat4 mtx_viewproj;
+    // The cell's corners around the game object (m): xy and zw.
+    highp vec4 corners_12;
+    highp vec4 corners_34;
+};
+
+void main()
+{
+    vec2 t = position.xy + 0.5;
+    vec2 near = mix(corners_12.xy, corners_12.zw, t.x);
+    vec2 far = mix(corners_34.zw, corners_34.xy, t.x);
+    float height = length(mtx_world[2].xyz);
+    vec3 world = mtx_world[3].xyz + vec3(mix(near, far, t.y), position.z * height);
+
+    // How the bent piece's axes run here; their cross products turn normals.
+    vec3 ax = vec3(mix(corners_12.zw - corners_12.xy, corners_34.xy - corners_34.zw, t.y), 0.0);
+    vec3 ay = vec3(far - near, 0.0);
+    vec3 az = vec3(0.0, 0.0, height);
+    var_normal = normalize(normal.x * cross(ay, az) + normal.y * cross(az, ax) + normal.z * cross(ax, ay));
+
+    gl_Position = mtx_viewproj * vec4(world, 1.0);
+}

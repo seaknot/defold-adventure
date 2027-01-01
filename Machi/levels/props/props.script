@@ -1,0 +1,16 @@
+-- Puts the level's props in place when it loads: the `props` list in the
+-- level's layout. The factories of props.go, one per kind, create them.
+-- What they block goes to levels/walls.lua; levels/blocks/blocks.script
+-- clears that when the level ends.
+
+local props = require "levels.props.props"
+local walls = require "levels.walls"
+local layout = require "levels.test_level_blocks"
+
+function init(self)
+	for _, prop in ipairs(layout.props) do
+		walls.level:add(props.footprint(prop))
+		factory.create("#" .. prop[1], vmath.vector3(prop[2], prop[3], 0),
+			vmath.quat_rotation_z(math.rad(prop[4] or 0)))
+	end
+end

@@ -1,0 +1,83 @@
+mark,label,character,when,set,goto,color,text,text_ja
+note,,,,,,,The format is described in story/sheet.lua. `make test` checks this file.,
+,,,,,,,,
+dialog,shop_keeper,Shop Keeper,,,,#f2d64b,,
+param,met,,,,,,false,
+note,,,,,,,The player was rude and hasn't apologized,
+param,offended,,,,,,false,
+param,apologized,,,,,,false,
+param,gave_cola,,,,,,false,
+start,,,!met,,first_meeting,,,
+start,,,offended,,cold,,,
+start,,,,,friendly,,,
+,,,,,,,,
+beat,first_meeting,,,met,,,,
+,,Shop Keeper,,,,,Hey there! I don't think I've seen you around town before. Are you new here?,やあ！　この町じゃ見かけない顔だね。引っ越してきたのかい？
+choice,,,,,welcome,,"Yes, I just moved in.",はい、引っ越してきたばかりです。
+choice,,,,offended,rude,,That's none of your business.,あんたには関係ないだろ。
+,,,,,,,,
+beat,welcome,,,,,,,
+,,Shop Keeper,,,,,Then welcome to the neighborhood! The store is always open if you need anything.,それじゃ、ようこそ！　何か要るものがあったら、いつでも寄ってくれ。
+,,,,,,,,
+beat,rude,,,,,,,
+,,Shop Keeper,,,,,"Whoa, okay. I was only being friendly.",おっと、そうかい。仲良くしようと思っただけなんだがね。
+,,,,,,,,
+beat,cold,,,,,,,
+,,Shop Keeper,,,,,Oh. It's you again.,ああ……また君か。
+choice,,,,!offended; apologized,forgiven,,Sorry about before. I was rude.,この前はごめんなさい。失礼でした。
+choice,,,,,,,I was just leaving.,もう行くところです。
+,,,,,,,,
+beat,forgiven,,,,,,,
+,,Shop Keeper,,,,,"Ah, forget it. We all have bad days. Welcome to the neighborhood!",なに、気にするな。誰だって虫の居所が悪い日はあるさ。改めて、ようこそ！
+,,,,,,,,
+beat,friendly,,,,,,,
+,,Shop Keeper,,,,,"Good to see you again, neighbor! Are you settling in all right?",やあ、また会えたね！　新しい暮らしには慣れたかい？
+choice,,,,,,,"Yes, thank you!",はい、おかげさまで！
+choice,,,!gave_cola,,cola,,I could really use a cold cola.,冷たいコーラが飲みたいな。
+,,,,,,,,
+beat,cola,,,gave_cola,,,,
+note,,,,,,,They haven't quite forgotten a bad start,
+goto,,,apologized,,cola_teasing,,,
+,,Shop Keeper,,,,,Here you go. It's on the house for a new neighbor!,ほらよ。新しいご近所さんには、店のおごりだ！
+,,,,,,,,
+beat,cola_teasing,,,,,,,
+,,Shop Keeper,,,,,"After the way you greeted me? Ha, I'm only teasing. Here, it's on the house.",あんな挨拶をしておいてかい？　はは、冗談だよ。ほら、店のおごりだ。
+,,,,,,,,
+dialog,grandma,Grandma,,,,#f4a9b8,,
+param,met,,,,,,false,
+note,,,,,,,She has mentioned the free cola,
+param,talked_about_cola,,,,,,false,
+start,,,!met,,first_meeting,,,
+start,,,shop_keeper.gave_cola & !talked_about_cola,,cola,,,
+start,,,,,chat,,,
+,,,,,,,,
+beat,first_meeting,,,met,,,,
+,,Grandma,,,,,"Oh, hello, dear! My eyes aren't what they used to be. Have we met?",あら、こんにちは！　近ごろ目が悪くなってねえ。前にお会いしたかしら？
+choice,,,,,welcome,,Not yet. I just moved in.,まだです。引っ越してきたばかりなんです。
+choice,,,,,mistaken,,Of course! Don't you remember me?,もちろん！　覚えてないんですか？
+,,,,,,,,
+beat,mistaken,,,,,,,
+,,Grandma,,,,,"Ha! My eyes are bad, dear, but my memory is perfect. You're new here.",ふふ！　目は悪くても、物覚えは確かなのよ。あなた、新しく来た人でしょう。
+goto,,,,,welcome,,,
+,,,,,,,,
+beat,welcome,,,,,,,
+,,Grandma,,,,,"Everyone in town calls me Grandma, so you can, too.",町のみんなは私を「おばあちゃん」って呼ぶの。あなたもそう呼んでちょうだい。
+,,Grandma,!shop_keeper.met,,,,Have you been to the store yet? Go and say hello to the Shop Keeper. And be polite!,お店にはもう行った？　店主さんに挨拶してらっしゃい。礼儀正しくね！
+,,,,,,,,
+beat,cola,,,talked_about_cola,,,,
+,,Grandma,,,,,I hear the Shop Keeper gave you a free cola.,店主さんにコーラをごちそうになったんですってね。
+,,Grandma,shop_keeper.apologized,,,,"And that you said sorry first. Good for you, dear. That takes courage.",それに、あなたから先に謝ったそうじゃない。えらいわ。勇気がいることよ。
+choice,,,,,gossip,,How do you know about that?,どうして知ってるんですか？
+choice,,,,,,,It was delicious.,おいしかったです。
+,,,,,,,,
+beat,gossip,,,,,,,
+,,Grandma,,,,,"In this town, dear, the news gets home before you do.",この町ではね、うわさのほうが本人より先に家に着くのよ。
+,,,,,,,,
+beat,chat,,,,,,,
+,,Grandma,,,,,"Lovely day for a walk, isn't it?",お散歩にはいいお天気ねえ。
+choice,,,,,news,,Have you heard any news?,何か変わったことはありましたか？
+choice,,,,,,,"It is. Take care, Grandma!",本当に。お元気で、おばあちゃん！
+,,,,,,,,
+beat,news,,,,,,,
+,,Grandma,shop_keeper.offended,,,,"I heard someone was rude to the Shop Keeper. It's never too late to say sorry, dear.",誰かが店主さんに失礼な態度をとったそうよ。謝るのに遅すぎることはないわ。
+,,Grandma,!shop_keeper.offended,,,,Not a thing. That's how I like it.,なんにも。それが一番よ。

@@ -1,0 +1,157 @@
+name: "test_level.collection"
+scale_along_z: 0
+instances {
+  id: "player"
+  prototype: "/player/player.go"
+  position {
+    x: -1.8
+    y: 1.6
+  }
+}
+instances {
+  id: "dialog"
+  prototype: "/dialog/dialog.go"
+}
+instances {
+  id: "shop_keeper"
+  prototype: "/npc/werewolf_man.go"
+  position {
+    x: -0.1
+    y: 1.05
+  }
+  rotation {
+    z: -0.3827
+    w: 0.9239
+  }
+  component_properties {
+    id: "npc"
+    properties {
+      id: "dialog"
+      value: "shop_keeper"
+      type: PROPERTY_TYPE_HASH
+    }
+  }
+}
+instances {
+  id: "grandma"
+  prototype: "/npc/farmer_b.go"
+  position {
+    x: -5.8
+    y: 0.9
+  }
+  rotation {
+    z: 0.7071
+    w: 0.7071
+  }
+  component_properties {
+    id: "npc"
+    properties {
+      id: "dialog"
+      value: "grandma"
+      type: PROPERTY_TYPE_HASH
+    }
+  }
+}
+instances {
+  id: "hiker"
+  prototype: "/npc/hiker.go"
+  position {
+    x: -1.5
+    y: 7.5
+  }
+  rotation {
+    z: -0.7071
+    w: 0.7071
+  }
+}
+instances {
+  id: "survivalist"
+  prototype: "/npc/survivalist.go"
+  position {
+    x: 9.2
+    y: 2.0
+  }
+  rotation {
+    z: -0.3827
+    w: 0.9239
+  }
+}
+instances {
+  id: "protagonist_b"
+  prototype: "/npc/protagonist_b.go"
+  position {
+    x: 9.2
+    y: -8.0
+  }
+  rotation {
+    z: 1.0
+    w: 0.0
+  }
+}
+instances {
+  id: "blocks"
+  prototype: "/levels/blocks/blocks.go"
+}
+instances {
+  id: "props"
+  prototype: "/levels/props/props.go"
+}
+instances {
+  id: "debug"
+  prototype: "/debug/debug.go"
+}
+embedded_instances {
+  id: "light"
+  data: "embedded_components {\n"
+  "  id: \"ambient_light\"\n"
+  "  type: \"ambient_light\"\n"
+  "  data: \"data {\\n"
+  "  struct {\\n"
+  "    fields {\\n"
+  "      key: \\\"color\\\"\\n"
+  "      value {\\n"
+  "        list {\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "        }\\n"
+  "      }\\n"
+  "    }\\n"
+  "    fields {\\n"
+  "      key: \\\"intensity\\\"\\n"
+  "      value {\\n"
+  "        number: 1.0\\n"
+  "      }\\n"
+  "    }\\n"
+  "  }\\n"
+  "}\\n"
+  "\"\n"
+  "}\n"
+  ""
+}
+embedded_instances {
+  id: "camera"
+  data: "components {\n"
+  "  id: \"iso_camera\"\n"
+  "  component: \"/camera/iso_camera.script\"\n"
+  "}\n"
+  "embedded_components {\n"
+  "  id: \"camera\"\n"
+  "  type: \"camera\"\n"
+  "  data: \"aspect_ratio: 1.0\\n"
+  "fov: 0.7854\\n"
+  "near_z: 0.1\\n"
+  "far_z: 100.0\\n"
+  "auto_aspect_ratio: 1\\n"
+  "orthographic_projection: 1\\n"
+  "orthographic_zoom: 60.0\\n"
+  "\"\n"
+  "}\n"
+  ""
+}

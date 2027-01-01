@@ -1,0 +1,495 @@
+-- Player movement with keyboard and gamepad.
+--
+-- Keyboard: WASD or arrow keys to walk, hold Shift to run.
+-- Gamepad: left stick (tilt a little to walk, fully to run) or D-pad;
+--          hold the left face button (X on Xbox, Square on PlayStation) to run.
+--
+-- The level lies on the XY plane with Z up. The model faces -Y
+-- when its rotation is zero. Movement is relative to the camera, so "up"
+-- always moves away from the camera, whichever way it is turned.
+-- Walls, water and characters block it (see levels/collision.lua).
+-- Send it "move_to" to walk somewhere along a path (see start_move_to).
+-- Mouse: click to walk to a spot; double-click or Shift+click to run there.
+-- Talking: E, Space or Enter, or the bottom face button, next to an NPC that
+-- has a dialog; or click the NPC to walk up and talk. The player stands
+-- still and ignores input until the dialog box says "dialog_closed".
+
+-- Speeds (m/s).
+go.property("walk_speed", 1.45)
+go.property("run_speed", 2.55)
+-- How fast the feet move in the clips (m/s). The clips play faster or slower
+-- to match the speeds above, or the feet would slide.
+go.property("walk_clip_speed", 1.2)
+go.property("run_clip_speed", 2.6)
+-- How quickly the character turns toward its direction of travel.
+go.property("turn_speed", 12)
+-- Stick tilt (0..1) from which the character runs instead of walking.
+go.property("run_threshold", 0.75)
+-- Cross-fade time between idle, walk and run (seconds).
+go.property("blend_duration", 0.2)
+-- Camera game object. Movement is relative to it (camera/iso_camera.script
+-- makes it follow the player).
+go.property("camera", hash("/camera"))
+-- Turn off to walk through everything.
+go.property("collide", true)
+-- Half the width of the character's square footprint (m).
+go.property("radius", 0.3)
+-- Game object with the dialog box (dialog/dialog.go).
+go.property("dialog", hash("/dialog"))
+-- How close an NPC has to be to talk to them (m).
+go.property("talk_range", 1.6)
+
+local collision = require "levels.collision"
+local pathfinding = require "levels.pathfinding"
+local registry = require "npc.registry"
+local options = require "debug.options"
+local walls = require "levels.walls"
+
+local MODEL = "#model"
+
+local KEYS = {
+	[hash("move_up")] = "up",
+	[hash("move_down")] = "down",
+	[hash("move_left")] = "left",
+	[hash("move_right")] = "right",
+}
+local STICK = {
+	[hash("stick_up")] = "up",
+	[hash("stick_down")] = "down",
+	[hash("stick_left")] = "left",
+	[hash("stick_right")] = "right",
+}
+local RUN = hash("run")
+local TOUCH = hash("touch")
+local INTERACT = hash("interact")
+-- Two clicks within this many seconds make a double-click (run).
+local DOUBLE_CLICK_TIME = 0.35
+-- Clicking a blocked spot walks to the nearest free point within this
+-- distance (m), e.g. the shore when clicking water.
+local CLICK_SNAP_DISTANCE = 3
+
+-- Clicks within this distance (m) of an NPC's vertical axis, up to this
+-- height, are on the NPC.
+local NPC_CLICK_RADIUS = 0.35
+local NPC_HEIGHT = 1.8
+-- Where to stand when walking up to an NPC (m from them).
+local TALK_DISTANCE = 1
+
+local ANIM_IDLE = hash("idle")
+local ANIM_WALK = hash("walk")
+local ANIM_RUN = hash("run")
+
+local MOVE_TO = hash("move_to")
+local DIALOG_CLOSED = hash("dialog_closed")
+-- A waypoint counts as reached within this distance (m).
+local ARRIVE_DISTANCE = 0.01
+-- Seconds without progress before a move_to gives up.
+local STUCK_TIMEOUT = 0.5
+local PATH_COLOR = vmath.vector4(1, 0.85, 0.1, 1)
+local IS_DEBUG = sys.get_engine_info().is_debug
+
+-- Lines from the player through the remaining waypoints, just above the floor.
+local function draw_path(self, pos)
+	local lift = vmath.vector3(0, 0, 0.05)
+	local from = vmath.vector3(pos.x, pos.y, pos.z) + lift
+	for i = self.path_index, #self.path do
+		local to = self.path[i] + lift
+		msg.post("@render:", "draw_line", { start_point = from, end_point = to, color = PATH_COLOR })
+		from = to
+	end
+end
+
+-- Input vector from four directional values, at most 1 long.
+local function axis(d)
+	local v = vmath.vector3(d.right - d.left, d.up - d.down, 0)
+	local len = vmath.length(v)
+	if len > 1 then
+		v = v / len
+	end
+	return v
+end
+
+-- The camera's "screen up" and "screen right" directions on the ground plane.
+local function camera_basis(self)
+	local q = go.get_world_rotation(self.camera)
+	-- A camera looks along its local -Z. Its forward and up axes both lean the
+	-- same way on the ground, and adding them never cancels out, whether the
+	-- camera looks straight down or straight ahead.
+	local fwd = vmath.rotate(q, vmath.vector3(0, 0, -1))
+	local up = vmath.rotate(q, vmath.vector3(0, 1, 0))
+	local screen_up = vmath.vector3(fwd.x + up.x, fwd.y + up.y, 0)
+	local right = vmath.rotate(q, vmath.vector3(1, 0, 0))
+	local screen_right = vmath.vector3(right.x, right.y, 0)
+	if vmath.length(screen_up) < 1e-4 or vmath.length(screen_right) < 1e-4 then
+		return vmath.vector3(0, 1, 0), vmath.vector3(1, 0, 0)
+	end
+	return vmath.normalize(screen_up), vmath.normalize(screen_right)
+end
+
+-- rate: 1 is the clip's pace at walk_speed or run_speed.
+local function play(self, anim, rate)
+	if self.anim ~= anim then
+		self.anim = anim
+		model.play_anim(MODEL, anim, go.PLAYBACK_LOOP_FORWARD, { blend_duration = self.blend_duration })
+	end
+	if anim == ANIM_WALK then
+		rate = rate * self.walk_speed / self.walk_clip_speed
+	elseif anim == ANIM_RUN then
+		rate = rate * self.run_speed / self.run_clip_speed
+	end
+	go.set(MODEL, "playback_rate", rate)
+end
+
+-- Shortest signed difference between two angles, in -pi..pi.
+local function angle_diff(a, b)
+	return (a - b + math.pi) % (2 * math.pi) - math.pi
+end
+
+function init(self)
+	msg.post(".", "acquire_input_focus")
+	self.keys = { up = 0, down = 0, left = 0, right = 0 }
+	self.stick = { up = 0, down = 0, left = 0, right = 0 }
+	self.run_held = false
+	self.angle = 0
+	self.anim = nil
+	self.path = nil
+	self.stuck_time = 0
+	self.time = 0
+	self.last_click = -1
+	self.talking = nil -- the NPC being talked to (npc/registry.lua entry)
+	self.walk_to_npc = nil -- the NPC to talk to at the end of the path
+	self.gamepad = false
+	if self.collide then
+		self.collider = collision.new(walls.level, registry.npcs)
+	end
+	play(self, ANIM_IDLE, 1)
+end
+
+-- Motion from the keyboard or gamepad: direction, speed, animation and
+-- playback rate, or nil when there's no input.
+local function input_motion(self)
+	local key_v = axis(self.keys)
+	local stick_v = axis(self.stick)
+	local from_stick = vmath.length(stick_v) > vmath.length(key_v)
+	local input = from_stick and stick_v or key_v
+	local amount = vmath.length(input)
+	if amount < 0.1 then
+		return nil
+	end
+	local screen_up, screen_right = camera_basis(self)
+	local dir = vmath.normalize(screen_up * input.y + screen_right * input.x)
+	if self.run_held or (from_stick and amount >= self.run_threshold) then
+		return dir, self.run_speed, ANIM_RUN, 1
+	end
+	-- A slightly tilted stick walks slower; the walk cycle slows with it.
+	local rate = from_stick and math.max(0.4, math.min(1, amount / self.run_threshold)) or 1
+	return dir, self.walk_speed * rate, ANIM_WALK, rate
+end
+
+local function dialog_url(self)
+	return msg.url(nil, self.dialog, "gui")
+end
+
+-- Stands still facing the NPC while the dialog box is open.
+local function start_talking(self, npc)
+	self.talking = npc
+	self.walk_to_npc = nil
+	-- The dialog box takes the input from here on, including key releases.
+	-- Keys still held when it closes are reported again every frame.
+	for dir in pairs(self.keys) do
+		self.keys[dir], self.stick[dir] = 0, 0
+	end
+	self.run_held = false
+	msg.post(dialog_url(self), "dialog_open", {
+		dialog = npc.dialog,
+		speaker = npc.id,
+		position = go.get_position(),
+		gamepad = self.gamepad,
+	})
+	msg.post(npc.id, "talk_start", { position = go.get_position() })
+	msg.post(msg.url(nil, self.camera, "iso_camera"), "talk_start", { position = vmath.vector3(npc.x, npc.y, 0) })
+end
+
+-- Shows or hides "Talk to ..." when the NPC in reach changes.
+local function update_prompt(self, pos)
+	local npc
+	if not self.talking then
+		npc = registry.find_talker(pos.x, pos.y, math.sin(self.angle), -math.cos(self.angle), self.talk_range)
+	end
+	if npc ~= self.prompt_npc or self.gamepad ~= self.prompt_gamepad then
+		self.prompt_npc, self.prompt_gamepad = npc, self.gamepad
+		msg.post(dialog_url(self), "dialog_prompt", { dialog = npc and npc.dialog, gamepad = self.gamepad })
+	end
+end
+
+-- Ends the current move_to and tells whoever asked for it.
+local function finish_path(self, ok, reason)
+	if self.path_sender then
+		msg.post(self.path_sender, "move_to_done", { ok = ok, reason = reason })
+	end
+	self.path, self.path_sender = nil, nil
+	local npc = self.walk_to_npc
+	self.walk_to_npc = nil
+	if ok and npc then
+		start_talking(self, npc)
+	end
+end
+
+local function turn_toward(self, dir, dt)
+	-- Rotation 0 faces -Y.
+	local target = math.atan2(dir.x, -dir.y)
+	self.angle = self.angle + angle_diff(target, self.angle) * math.min(1, self.turn_speed * dt)
+	go.set_rotation(vmath.quat_rotation_z(self.angle))
+end
+
+-- Motion along the current path, plus the distance left to the next
+-- waypoint (so the step doesn't overshoot it). Nil when the path is done.
+local function path_motion(self, pos)
+	while true do
+		local target = self.path[self.path_index]
+		local to = vmath.vector3(target.x - pos.x, target.y - pos.y, 0)
+		local dist = vmath.length(to)
+		if dist > ARRIVE_DISTANCE then
+			if self.path_run then
+				return to / dist, self.run_speed, ANIM_RUN, 1, dist
+			end
+			return to / dist, self.walk_speed, ANIM_WALK, 1, dist
+		end
+		self.path_index = self.path_index + 1
+		if self.path_index > #self.path then
+			finish_path(self, true)
+			return nil
+		end
+	end
+end
+
+function update(self, dt)
+	self.time = self.time + dt
+	local pos = go.get_position()
+	update_prompt(self, pos)
+	if self.talking then
+		turn_toward(self, vmath.vector3(self.talking.x - pos.x, self.talking.y - pos.y, 0), dt)
+		play(self, ANIM_IDLE, 1)
+		return
+	end
+	local dir, speed, anim, rate = input_motion(self)
+	local max_step
+	if dir then
+		if self.path then
+			finish_path(self, false, "interrupted by input")
+		end
+	elseif self.path then
+		dir, speed, anim, rate, max_step = path_motion(self, pos)
+	end
+	if not dir then
+		play(self, ANIM_IDLE, 1)
+		return
+	end
+	if self.path and options.path and IS_DEBUG then
+		draw_path(self, pos)
+	end
+
+	local step = dir * math.min(speed * dt, max_step or math.huge)
+	local new_pos = self.collider and self.collider:move(pos, step, self.radius) or pos + step
+	go.set_position(new_pos)
+
+	-- Against a wall the character slides slower or stops: slow the cycle
+	-- to match, and stand still when it barely moves.
+	local moved = vmath.length(new_pos - pos) / vmath.length(step)
+	if moved < 0.2 then
+		anim, rate = ANIM_IDLE, 1
+	else
+		rate = rate * math.max(0.5, moved)
+	end
+	-- A path that stops making progress (something unexpected in the way) ends.
+	if self.path then
+		self.stuck_time = moved < 0.2 and self.stuck_time + dt or 0
+		if self.stuck_time > STUCK_TIMEOUT then
+			finish_path(self, false, "stuck")
+		end
+	end
+
+	turn_toward(self, dir, dt)
+	play(self, anim, rate)
+end
+
+-- Finds a path to message.position and starts following it (message.run to
+-- run). Replies "move_to_result" { ok, reason, waypoints } at once and
+-- "move_to_done" { ok, reason } when it arrives or gives up. Keyboard or
+-- gamepad input cancels it.
+local function start_move_to(self, message, sender)
+	local pos = go.get_position()
+	local path, reason
+	if self.talking then
+		reason = "talking"
+	elseif self.collider then
+		path, reason = pathfinding.find_path(self.collider, pos, message.position, self.radius)
+	else
+		path = { vmath.vector3(message.position.x, message.position.y, pos.z) }
+	end
+	if self.path then
+		finish_path(self, false, "replaced by a new move_to")
+	end
+	if path then
+		self.path, self.path_index, self.path_run = path, 1, message.run
+		self.path_sender, self.stuck_time = sender, 0
+	end
+	-- Messages have a size limit; the first waypoints are enough to report.
+	local waypoints = {}
+	for i = 1, math.min(#(path or {}), 16) do
+		waypoints[i] = path[i]
+	end
+	if sender then
+		msg.post(sender, "move_to_result", { ok = path ~= nil, reason = reason, waypoints = waypoints, count = path and #path or 0 })
+	end
+	return path ~= nil
+end
+
+-- Returns a function giving the point at height z under a screen position
+-- (window pixels from the bottom left), or nil if the camera looks parallel
+-- to the ground. Works for any camera projection.
+local function screen_ray(self, screen_x, screen_y)
+	local cam = msg.url(nil, self.camera, "camera")
+	local w, h = window.get_size()
+	local inv = vmath.inv(camera.get_projection(cam) * camera.get_view(cam))
+	local nx, ny = 2 * screen_x / w - 1, 2 * screen_y / h - 1
+	local function unproject(z)
+		local p = inv * vmath.vector4(nx, ny, z, 1)
+		return vmath.vector3(p.x / p.w, p.y / p.w, p.z / p.w)
+	end
+	local near, far = unproject(-1), unproject(1)
+	local dz = far.z - near.z
+	if math.abs(dz) < 1e-6 then
+		return nil -- looking parallel to the ground
+	end
+	return function(z)
+		return near + (far - near) * ((z - near.z) / dz)
+	end
+end
+
+-- The NPC with a dialog under a screen ray, or nil.
+local function npc_at(ray, ground_z)
+	-- From the top down: what the ray meets first is in front.
+	for h = NPC_HEIGHT, 0, -0.1 do
+		local p = ray(ground_z + h)
+		for _, npc in ipairs(registry.npcs) do
+			if npc.dialog and (p.x - npc.x) ^ 2 + (p.y - npc.y) ^ 2 < NPC_CLICK_RADIUS ^ 2 then
+				return npc
+			end
+		end
+	end
+	return nil
+end
+
+-- Talks to an NPC, walking up to them first if needed.
+local function go_and_talk(self, npc, run)
+	local pos = go.get_position()
+	local function distance(p)
+		return vmath.length(vmath.vector3(p.x - pos.x, p.y - pos.y, 0))
+	end
+	if distance(npc) <= self.talk_range then
+		if self.path then
+			finish_path(self, false, "talking")
+		end
+		start_talking(self, npc)
+		return
+	end
+	local spots = {}
+	for i = 0, 7 do
+		local a = i * math.pi / 4
+		spots[#spots + 1] = vmath.vector3(npc.x + TALK_DISTANCE * math.cos(a), npc.y + TALK_DISTANCE * math.sin(a), pos.z)
+	end
+	table.sort(spots, function(a, b) return distance(a) < distance(b) end)
+	for _, spot in ipairs(spots) do
+		if start_move_to(self, { position = spot, run = run }) then
+			self.walk_to_npc = npc
+			return
+		end
+	end
+end
+
+local function click_to_move(self, screen_x, screen_y)
+	local double = self.time - self.last_click < DOUBLE_CLICK_TIME
+	self.last_click = self.time
+	local run = double or self.run_held
+	local ray = screen_ray(self, screen_x, screen_y)
+	if not ray then
+		return
+	end
+	local ground_z = go.get_position().z
+	local npc = npc_at(ray, ground_z)
+	if npc then
+		go_and_talk(self, npc, run)
+		return
+	end
+	local target = ray(ground_z)
+	if self.collider then
+		target = pathfinding.nearest_walkable(self.collider, target, self.radius, CLICK_SNAP_DISTANCE, go.get_position())
+	end
+	if target then
+		start_move_to(self, { position = target, run = run })
+	end
+end
+
+-- Shared by on_input and the debug control port (Defold doesn't let one
+-- lifecycle function call another).
+local function handle_input(self, action_id, action)
+	if self.talking then
+		return
+	end
+	if action_id then
+		self.gamepad = action.gamepad ~= nil
+	end
+	local dir = KEYS[action_id]
+	if dir then
+		self.keys[dir] = action.released and 0 or 1
+		return
+	end
+	dir = STICK[action_id]
+	if dir then
+		self.stick[dir] = action.released and 0 or action.value
+		return
+	end
+	if action_id == RUN then
+		self.run_held = not action.released
+	elseif action_id == TOUCH and action.pressed then
+		click_to_move(self, action.screen_x, action.screen_y)
+	elseif action_id == INTERACT and action.pressed and self.prompt_npc then
+		if self.path then
+			finish_path(self, false, "talking")
+		end
+		start_talking(self, self.prompt_npc)
+	end
+end
+
+function on_input(self, action_id, action)
+	handle_input(self, action_id, action)
+end
+
+-- Debug control port (debug/control_port.script): injected input goes through
+-- the same handling as real input, and "debug_query" asks for the player's state.
+local DEBUG_INPUT = hash("debug_input")
+local DEBUG_QUERY = hash("debug_query")
+
+function on_message(self, message_id, message, sender)
+	if message_id == MOVE_TO then
+		start_move_to(self, message, sender)
+	elseif message_id == DIALOG_CLOSED and self.talking then
+		msg.post(self.talking.id, "talk_end")
+		msg.post(msg.url(nil, self.camera, "iso_camera"), "talk_end")
+		self.talking = nil
+	elseif message_id == DEBUG_INPUT then
+		if self.talking then
+			msg.post(dialog_url(self), DEBUG_INPUT, message)
+		else
+			handle_input(self, message.action_id, message)
+		end
+	elseif message_id == DEBUG_QUERY then
+		msg.post(sender, "debug_state", {
+			position = go.get_position(),
+			facing = math.deg(self.angle),
+			anim = self.anim,
+			path = self.path and (#self.path - self.path_index + 1) or 0,
+		})
+	end
+end

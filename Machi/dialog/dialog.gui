@@ -1,0 +1,414 @@
+script: "/dialog/dialog.gui_script"
+fonts {
+  name: "dialog"
+  font: "/dialog/dialog.font"
+}
+textures {
+  name: "bubble"
+  texture: "/assets/ui/bubble.atlas"
+}
+nodes {
+  position {
+    x: 640
+    y: 40
+  }
+  size {
+    x: 420
+    y: 48
+  }
+  color {
+    x: 0.07
+    y: 0.08
+    z: 0.12
+  }
+  type: TYPE_BOX
+  alpha: 0.9
+  id: "prompt"
+  pivot: PIVOT_S
+  yanchor: YANCHOR_BOTTOM
+  inherit_alpha: true
+  size_mode: SIZE_MODE_MANUAL
+}
+nodes {
+  position {
+    x: 0
+    y: 24
+  }
+  size {
+    x: 400
+    y: 30
+  }
+  color {
+    x: 1
+    y: 1
+    z: 1
+  }
+  type: TYPE_TEXT
+  text: ""
+  font: "dialog"
+  id: "prompt_text"
+  pivot: PIVOT_CENTER
+  parent: "prompt"
+  inherit_alpha: true
+}
+nodes {
+  position {
+    x: 640
+    y: 360
+  }
+  size {
+    x: 420
+    y: 120
+  }
+  color {
+    x: 0.11
+    y: 0.098
+    z: 0.086
+  }
+  type: TYPE_BOX
+  texture: "bubble/bubble_box"
+  id: "past"
+  pivot: PIVOT_NW
+  inherit_alpha: true
+  slice9 {
+    x: 16
+    y: 16
+    z: 16
+    w: 16
+  }
+  alpha: 0.93
+  size_mode: SIZE_MODE_MANUAL
+}
+nodes {
+  position {
+    x: 20
+    y: -20
+  }
+  size {
+    x: 380
+    y: 30
+  }
+  color {
+    x: 0.66
+    y: 0.63
+    z: 0.6
+  }
+  type: TYPE_TEXT
+  text: ""
+  font: "dialog"
+  line_break: true
+  id: "past_name"
+  pivot: PIVOT_NW
+  parent: "past"
+  inherit_alpha: false
+}
+nodes {
+  position {
+    x: 20
+    y: -20
+  }
+  size {
+    x: 380
+    y: 30
+  }
+  color {
+    x: 1
+    y: 1
+    z: 1
+  }
+  type: TYPE_TEXT
+  text: ""
+  font: "dialog"
+  line_break: true
+  id: "past_text"
+  pivot: PIVOT_NW
+  parent: "past"
+  inherit_alpha: false
+}
+nodes {
+  position {
+    x: 640
+    y: 360
+  }
+  size {
+    x: 420
+    y: 120
+  }
+  color {
+    x: 0.11
+    y: 0.098
+    z: 0.086
+  }
+  type: TYPE_BOX
+  texture: "bubble/bubble_box"
+  id: "speech"
+  pivot: PIVOT_NW
+  inherit_alpha: true
+  slice9 {
+    x: 16
+    y: 16
+    z: 16
+    w: 16
+  }
+  alpha: 0.93
+  size_mode: SIZE_MODE_MANUAL
+}
+nodes {
+  position {
+    x: 60
+    y: -120
+  }
+  size {
+    x: 24
+    y: 15
+  }
+  color {
+    x: 0.11
+    y: 0.098
+    z: 0.086
+  }
+  type: TYPE_BOX
+  texture: "bubble/bubble_tail"
+  id: "speech_tail"
+  pivot: PIVOT_N
+  parent: "speech"
+  inherit_alpha: false
+  alpha: 0.93
+  size_mode: SIZE_MODE_MANUAL
+}
+nodes {
+  position {
+    x: 20
+    y: -20
+  }
+  size {
+    x: 380
+    y: 30
+  }
+  color {
+    x: 0.66
+    y: 0.63
+    z: 0.6
+  }
+  type: TYPE_TEXT
+  text: ""
+  font: "dialog"
+  line_break: true
+  id: "name"
+  pivot: PIVOT_NW
+  parent: "speech"
+  inherit_alpha: false
+}
+nodes {
+  position {
+    x: 20
+    y: -20
+  }
+  size {
+    x: 380
+    y: 30
+  }
+  color {
+    x: 1
+    y: 1
+    z: 1
+  }
+  type: TYPE_TEXT
+  text: ""
+  font: "dialog"
+  line_break: true
+  id: "text"
+  pivot: PIVOT_NW
+  parent: "speech"
+  inherit_alpha: false
+}
+nodes {
+  position {
+    x: 400
+    y: -20
+  }
+  size {
+    x: 380
+    y: 30
+  }
+  color {
+    x: 0.66
+    y: 0.63
+    z: 0.6
+  }
+  type: TYPE_TEXT
+  text: ""
+  font: "dialog"
+  line_break: true
+  id: "continue"
+  pivot: PIVOT_NE
+  parent: "speech"
+  inherit_alpha: false
+}
+nodes {
+  position {
+    x: 640
+    y: 360
+  }
+  size {
+    x: 420
+    y: 120
+  }
+  color {
+    x: 0.11
+    y: 0.098
+    z: 0.086
+  }
+  type: TYPE_BOX
+  texture: "bubble/bubble_box"
+  id: "reply"
+  pivot: PIVOT_NW
+  inherit_alpha: true
+  slice9 {
+    x: 16
+    y: 16
+    z: 16
+    w: 16
+  }
+  alpha: 0.93
+  size_mode: SIZE_MODE_MANUAL
+}
+nodes {
+  position {
+    x: 60
+    y: -120
+  }
+  size {
+    x: 24
+    y: 15
+  }
+  color {
+    x: 0.11
+    y: 0.098
+    z: 0.086
+  }
+  type: TYPE_BOX
+  texture: "bubble/bubble_tail"
+  id: "reply_tail"
+  pivot: PIVOT_N
+  parent: "reply"
+  inherit_alpha: false
+  alpha: 0.93
+  size_mode: SIZE_MODE_MANUAL
+}
+nodes {
+  position {
+    x: 20
+    y: -30
+  }
+  size {
+    x: 13
+    y: 20
+  }
+  color {
+    x: 1
+    y: 1
+    z: 1
+  }
+  type: TYPE_BOX
+  texture: "bubble/bubble_arrow"
+  id: "arrow"
+  pivot: PIVOT_W
+  parent: "reply"
+  inherit_alpha: false
+  size_mode: SIZE_MODE_MANUAL
+}
+nodes {
+  position {
+    x: 50
+    y: -20
+  }
+  size {
+    x: 350
+    y: 30
+  }
+  color {
+    x: 1
+    y: 1
+    z: 1
+  }
+  type: TYPE_TEXT
+  text: ""
+  font: "dialog"
+  line_break: true
+  id: "choice1"
+  pivot: PIVOT_NW
+  parent: "reply"
+  inherit_alpha: false
+}
+nodes {
+  position {
+    x: 50
+    y: -20
+  }
+  size {
+    x: 350
+    y: 30
+  }
+  color {
+    x: 1
+    y: 1
+    z: 1
+  }
+  type: TYPE_TEXT
+  text: ""
+  font: "dialog"
+  line_break: true
+  id: "choice2"
+  pivot: PIVOT_NW
+  parent: "reply"
+  inherit_alpha: false
+}
+nodes {
+  position {
+    x: 50
+    y: -20
+  }
+  size {
+    x: 350
+    y: 30
+  }
+  color {
+    x: 1
+    y: 1
+    z: 1
+  }
+  type: TYPE_TEXT
+  text: ""
+  font: "dialog"
+  line_break: true
+  id: "choice3"
+  pivot: PIVOT_NW
+  parent: "reply"
+  inherit_alpha: false
+}
+nodes {
+  position {
+    x: 50
+    y: -20
+  }
+  size {
+    x: 350
+    y: 30
+  }
+  color {
+    x: 1
+    y: 1
+    z: 1
+  }
+  type: TYPE_TEXT
+  text: ""
+  font: "dialog"
+  line_break: true
+  id: "choice4"
+  pivot: PIVOT_NW
+  parent: "reply"
+  inherit_alpha: false
+}
+material: "/builtins/materials/gui.material"
+adjust_reference: ADJUST_REFERENCE_PARENT

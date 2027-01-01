@@ -1,0 +1,71 @@
+-- Builds the level's ground and blocks on an irregular grid when it loads.
+--
+-- town.lua picks the pieces; the factories of blocks.go, one per piece name,
+-- create them. The walls, water and the level's edge go to levels/walls.lua,
+-- where the player finds them.
+--
+-- Debug builds can draw the grid's lines over the level (debug/options.lua).
+
+local town = require "levels.blocks.town"
+local walls = require "levels.walls"
+local options = require "debug.options"
+local layout = require "levels.test_level_blocks"
+
+local GRID_COLOR = vmath.vector4(1, 1, 1, 1)
+local IS_DEBUG = sys.get_engine_info().is_debug
+
+-- The grid's edges, once each, as draw_line messages.
+local function grid_lines(grid)
+	local lines, seen = {}, {}
+	for _, quad in ipairs(grid.quads) do
+		for i = 1, 4 do
+			local a, b = quad[i], quad[i % 4 + 1]
+			local key = math.min(a, b) .. "," .. math.max(a, b)
+			if not seen[key] then
+				seen[key] = true
+				local pa, pb = grid.points[a], grid.points[b]
+				lines[#lines + 1] = {
+					start_point = vmath.vector3(pa.x, pa.y, 0),
+					end_point = vmath.vector3(pb.x, pb.y, 0),
+					color = GRID_COLOR,
+				}
+			end
+		end
+	end
+	return lines
+end
+
+function init(self)
+	local built = town.build(layout)
+	-- Not cleared first: levels/props/props.script may have added to them.
+	for _, polygon in ipairs(built.walls) do
+		walls.level:add(polygon)
+	end
+	walls.level:set_bounds(built.bounds)
+	for _, piece in ipairs(built.pieces) do
+		local id = factory.create("#" .. piece.name, vmath.vector3(piece.x, piece.y, piece.z), nil, nil,
+			vmath.vector3(piece.size, piece.size, piece.height))
+		local model_url = msg.url(nil, id, "model")
+		local c = piece.corners
+		go.set(model_url, "corners_12", vmath.vector4(c[1].x, c[1].y, c[2].x, c[2].y))
+		go.set(model_url, "corners_34", vmath.vector4(c[3].x, c[3].y, c[4].x, c[4].y))
+		if piece.color then
+			go.set(model_url, "top_color", vmath.vector4(piece.color[1], piece.color[2], piece.color[3], 1))
+		end
+	end
+	if IS_DEBUG then
+		self.grid_lines = grid_lines(built.grid)
+	end
+end
+
+function update(self)
+	if self.grid_lines and options.grid then
+		for _, line in ipairs(self.grid_lines) do
+			msg.post("@render:", "draw_line", line)
+		end
+	end
+end
+
+function final(self)
+	walls.level:clear()
+end

@@ -1,0 +1,95 @@
+-- Isometric-style follow camera for a Z-up world on the XY plane.
+--
+-- Attach to a game object with a camera component (id "camera"). The camera
+-- looks down at the target from a fixed angle and follows it smoothly. With
+-- an orthographic camera, view_height sets how many meters fit vertically
+-- on screen, whatever the window size or display density.
+--
+-- "talk_start" { position } moves in on a conversation, between the target
+-- and the position of whoever it talks to; "talk_end" moves back out.
+
+-- Game object to follow.
+go.property("target", hash("/player"))
+-- Compass angle of the view in degrees. -45 puts the level's +X axis
+-- toward the upper right and +Y toward the upper left of the screen.
+go.property("yaw", -45)
+-- Angle above the ground in degrees. 35.264 is true isometric, 30 the
+-- classic 2:1 pixel-art look; higher looks more top-down.
+go.property("elevation", 35.264)
+-- Meters visible from bottom to top of the screen (orthographic only).
+go.property("view_height", 12)
+-- Distance from the target along the view direction. With an orthographic
+-- camera this only matters for clipping (keep it within near_z..far_z).
+go.property("distance", 30)
+-- Follow smoothing time in seconds; 0 locks the camera to the target.
+go.property("follow_lag", 0.12)
+-- Meters visible from bottom to top during a conversation.
+go.property("talk_view_height", 7)
+-- How far above the ground to look during a conversation (m). A little
+-- above the heads leaves more than half the screen for the speech bubbles.
+go.property("talk_focus_height", 2.1)
+-- Seconds to move in or out.
+go.property("talk_time", 0.6)
+
+local projection = require "camera.projection"
+
+local CAMERA = "#camera"
+local TALK_START = hash("talk_start")
+local TALK_END = hash("talk_end")
+
+local function orientation(self)
+	local pitch = math.rad(90 - self.elevation)
+	return vmath.quat_rotation_z(math.rad(self.yaw)) * vmath.quat_rotation_x(pitch)
+end
+
+local function place(self, focus)
+	local rot = orientation(self)
+	local view_dir = vmath.rotate(rot, vmath.vector3(0, 0, -1))
+	go.set_rotation(rot)
+	go.set_position(focus - view_dir * self.distance)
+end
+
+function init(self)
+	self.focus = go.get_world_position(self.target)
+	self.talking = false
+	self.talk_focus = self.focus
+	self.closeness = 0 -- 0 is the normal view, 1 the conversation's
+	place(self, self.focus)
+end
+
+function late_update(self, dt)
+	-- late_update runs after every update(), so the target has already moved
+	-- this frame and the camera doesn't trail it by a frame.
+	local target = go.get_world_position(self.target)
+	if self.follow_lag > 0 then
+		local t = 1 - math.exp(-dt / self.follow_lag)
+		self.focus = vmath.lerp(t, self.focus, target)
+	else
+		self.focus = target
+	end
+	local step = self.talk_time > 0 and dt / self.talk_time or 1
+	self.closeness = math.max(0, math.min(1, self.closeness + (self.talking and step or -step)))
+	local eased = self.closeness * self.closeness * (3 - 2 * self.closeness)
+	place(self, vmath.lerp(eased, self.focus, self.talk_focus))
+	local view_height = self.view_height + (self.talk_view_height - self.view_height) * eased
+
+	-- The orthographic zoom counts points, not pixels: on a Retina display
+	-- the window is 2x as many pixels as points.
+	local _, height = window.get_size()
+	local points = height / window.get_display_scale()
+	if points > 0 then
+		go.set(CAMERA, "orthographic_zoom", points / view_height)
+	end
+	-- From the last frame drawn: the new position applies when rendering.
+	projection.view_projection = camera.get_projection(CAMERA) * camera.get_view(CAMERA)
+end
+
+function on_message(self, message_id, message)
+	if message_id == TALK_START then
+		self.talking = true
+		self.talk_focus = (go.get_world_position(self.target) + message.position) * 0.5
+			+ vmath.vector3(0, 0, self.talk_focus_height)
+	elseif message_id == TALK_END then
+		self.talking = false
+	end
+end

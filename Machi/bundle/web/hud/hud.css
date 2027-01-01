@@ -1,0 +1,117 @@
+/* The HUD over the game canvas. #machi-hud has the canvas's size and is a
+   size container, so 1cqh is 1% of the canvas height: everything scales
+   with the game. */
+
+#machi-hud {
+  position: fixed;
+  container-type: size;
+  pointer-events: none;
+  font-family: system-ui, "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+    "Noto Sans JP", "Yu Gothic UI", sans-serif;
+  color: #fff;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#machi-hud [hidden] {
+  display: none !important;
+}
+
+#machi-hud .prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 5.5cqh;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  padding: 1.2cqh 3cqh;
+  font-size: 3.2cqh;
+  white-space: nowrap;
+  background: rgba(18, 20, 31, 0.9);
+  border: 0.3cqh solid rgba(255, 255, 255, 0.15);
+  border-radius: 1.2cqh;
+  box-shadow: 0 0.8cqh 3cqh rgba(0, 0, 0, 0.5);
+}
+
+/* The bubbles themselves are drawn by this SVG (see hud.js), so a tail and
+   its bubble are one shape. hud.js reads the sizes from these custom
+   properties. */
+#machi-hud .frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  --radius: 1.8cqh;
+  --tail-width: 3.2cqh;     /* where it meets the bubble */
+  --tail-gap: 1cqh;         /* space left before the speaker's head */
+  --head-gap: 4.5cqh;       /* from the head to the bubble */
+  --margin: 2cqh;           /* between bubbles and to the screen's edges */
+  --past-space: 0.8cqh;     /* between a bubble and the next one said */
+}
+
+#machi-hud .frame path {
+  fill: rgba(28, 25, 22, 0.93);
+}
+
+/* hud.js sets left and top, and the speaker's color. */
+#machi-hud .bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  width: min(54cqh, 46cqw);  /* two fit side by side */
+  padding: 1.8cqh 2.6cqh;
+  font-size: 3.1cqh;
+  line-height: 1.35;
+  color: #fff;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+#machi-hud .bubble.past .text {
+  opacity: 0.6;
+}
+
+#machi-hud .speaker {
+  font-size: 0.75em;
+  color: #a8a19a;
+  letter-spacing: 0.04em;
+}
+
+#machi-hud .choices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#machi-hud .choices li {
+  position: relative;
+  padding: 0.6cqh 0 0.6cqh 1.4em;
+  color: #85807a;
+}
+
+#machi-hud .choices li.selected {
+  color: #fff;
+}
+
+#machi-hud .choices li.selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc(0.6cqh + 0.225em);
+  width: 0.6em;
+  height: 0.9em;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+#machi-hud .continue {
+  text-align: right;
+  font-size: 0.72em;
+  color: #a8a19a;
+  animation: machi-hud-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes machi-hud-blink {
+  50% { opacity: 0.35; }
+}

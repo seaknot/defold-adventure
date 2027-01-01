@@ -1,0 +1,62 @@
+-- Shared script for non-player characters (npc/*.go).
+--
+-- Plays a looping animation from character.animationset. Override `texture` on
+-- an instance to use another one than the model's (assets/characters/textures/).
+--
+-- NPCs block the player and, with a `dialog`, can be talked to. They don't
+-- move: the position is read once. The player sends "talk_start"
+-- { position } and "talk_end"; the NPC faces the player in between.
+
+-- Looping animation to play (idle, walk or run).
+go.property("animation", hash("idle"))
+-- Cross-fade time when the animation changes (seconds).
+go.property("blend_duration", 0.2)
+go.property("texture", resource.texture())
+-- Dialog to open when talked to: an id in story/dialogs.csv, or empty.
+go.property("dialog", hash(""))
+-- Half the width of the square footprint that blocks the player (m).
+go.property("radius", 0.3)
+
+local registry = require "npc.registry"
+
+local MODEL = "#model"
+local TALK_START = hash("talk_start")
+local TALK_END = hash("talk_end")
+local TURN_TIME = 0.25
+
+-- Turns to an angle in degrees the short way round.
+local function turn_to(angle)
+	local now = go.get(".", "euler.z")
+	local target = now + (angle - now + 180) % 360 - 180
+	go.cancel_animations(".", "euler.z")
+	go.animate(".", "euler.z", go.PLAYBACK_ONCE_FORWARD, target, go.EASING_INOUTSINE, TURN_TIME)
+end
+
+function init(self)
+	local pos = go.get_world_position()
+	self.home_angle = go.get(".", "euler.z")
+	self.entry = registry.add({
+		id = go.get_id(),
+		x = pos.x,
+		y = pos.y,
+		radius = self.radius,
+		dialog = self.dialog ~= hash("") and self.dialog or nil,
+	})
+	if self.texture ~= hash("") then
+		go.set(MODEL, "texture0", self.texture)
+	end
+	model.play_anim(MODEL, self.animation, go.PLAYBACK_LOOP_FORWARD)
+end
+
+function final(self)
+	registry.remove(self.entry)
+end
+
+function on_message(self, message_id, message)
+	if message_id == TALK_START then
+		-- Rotation 0 faces -Y.
+		turn_to(math.deg(math.atan2(message.position.x - self.entry.x, self.entry.y - message.position.y)))
+	elseif message_id == TALK_END then
+		turn_to(self.home_angle)
+	end
+end

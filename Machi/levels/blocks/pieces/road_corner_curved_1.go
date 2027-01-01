@@ -1,0 +1,15 @@
+embedded_components {
+  id: "model"
+  type: "model"
+  data: "mesh: \"/levels/blocks/pieces/road_corner_curved_1.glb\"\n"
+  "name: \"{{NAME}}\"\n"
+  "materials {\n"
+  "  name: \"M_ROAD\"\n"
+  "  material: \"/levels/blocks/road.material\"\n"
+  "  textures {\n"
+  "    sampler: \"tex0\"\n"
+  "    texture: \"/assets/props/kaykit_city/citybits_texture.png\"\n"
+  "  }\n"
+  "}\n"
+  ""
+}

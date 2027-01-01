@@ -1,0 +1,118 @@
+-- Debug menu: switches what debug/options.lua lists. Debug builds only.
+--
+-- Tab or a click on "Debug" in the top left corner opens and closes it; a
+-- click on a row switches it. G switches the grid without the menu.
+-- The text isn't for players, so it isn't in text/.
+
+local options = require "debug.options"
+
+local TOUCH = hash("touch")
+local DEBUG_MENU = hash("debug_menu")
+local DEBUG_GRID = hash("debug_grid")
+local DEBUG_INPUT = hash("debug_input")
+
+local MARGIN = 12
+local WIDTH = 190
+local ROW = 34
+local TEXT_SCALE = 0.75
+local BACK = vmath.vector4(0.07, 0.08, 0.12, 0.8)
+local WHITE = vmath.vector4(1, 1, 1, 1)
+local GRAY = vmath.vector4(0.6, 0.62, 0.68, 1)
+
+-- One row, `index` rows down from the title.
+local function new_row(index)
+	local x, y = MARGIN, gui.get_height() - MARGIN - index * ROW
+	local box = gui.new_box_node(vmath.vector3(x, y, 0), vmath.vector3(WIDTH, ROW, 0))
+	gui.set_pivot(box, gui.PIVOT_NW)
+	gui.set_xanchor(box, gui.ANCHOR_LEFT)
+	gui.set_yanchor(box, gui.ANCHOR_TOP)
+	gui.set_color(box, BACK)
+	local text = gui.new_text_node(vmath.vector3(10, -ROW / 2, 0), "")
+	gui.set_font(text, "debug")
+	gui.set_pivot(text, gui.PIVOT_W)
+	gui.set_scale(text, vmath.vector3(TEXT_SCALE, TEXT_SCALE, 1))
+	gui.set_inherit_alpha(text, false)
+	gui.set_parent(text, box)
+	return { box = box, text = text }
+end
+
+local function refresh(self)
+	gui.set_text(self.title.text, options.menu and "Debug (Tab)  -" or "Debug (Tab)  +")
+	for i, item in ipairs(options.items) do
+		local row, on = self.rows[i], options[item.key]
+		gui.set_enabled(row.box, options.menu)
+		gui.set_text(row.text, (on and "[x] " or "[  ] ") .. item.label)
+		gui.set_color(row.text, on and WHITE or GRAY)
+	end
+end
+
+-- Returns true if the menu used the input. Shared by on_input and the debug
+-- control port.
+local function handle_input(self, action_id, action)
+	if action_id == DEBUG_MENU and action.pressed then
+		options.toggle("menu")
+	elseif action_id == DEBUG_GRID and action.pressed then
+		options.toggle("grid")
+	elseif action_id == TOUCH then
+		-- The rest of a click that started on the menu is the menu's too.
+		if not action.pressed then
+			local captured = self.captured
+			if action.released then
+				self.captured = false
+			end
+			return captured
+		end
+		self.captured = true
+		if gui.pick_node(self.title.box, action.x, action.y) then
+			options.toggle("menu")
+			return true
+		end
+		for i, item in ipairs(options.items) do
+			if options.menu and gui.pick_node(self.rows[i].box, action.x, action.y) then
+				options.toggle(item.key)
+				return true
+			end
+		end
+		self.captured = false
+		return false
+	else
+		return false
+	end
+	return true
+end
+
+function init(self)
+	self.enabled = sys.get_engine_info().is_debug
+	if not self.enabled then
+		return
+	end
+	self.captured = false
+	self.title = new_row(0)
+	self.rows = {}
+	for i in ipairs(options.items) do
+		self.rows[i] = new_row(i)
+	end
+	refresh(self)
+end
+
+function update(self)
+	if self.enabled then
+		-- Stay first in line for input, also when a dialog has just opened.
+		msg.post(".", "acquire_input_focus")
+		refresh(self)
+	end
+end
+
+function on_input(self, action_id, action)
+	return handle_input(self, action_id, action)
+end
+
+-- Input from the control port; what the menu doesn't use goes to
+-- message.forward.
+function on_message(self, message_id, message)
+	if message_id == DEBUG_INPUT and self.enabled then
+		if not handle_input(self, message.action_id, message) and message.forward then
+			msg.post(message.forward, DEBUG_INPUT, message)
+		end
+	end
+end
