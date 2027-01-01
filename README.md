@@ -1,11 +1,13 @@
 # Machi
 
-An isometric-style 3D adventure game made with [Defold](https://defold.com/),
-set in a 1980s American town and a cyberpunk-style future world. "Machi"
+A skeleton for an isometric-style 3D adventure game, made with
+[Defold](https://defold.com/). It has the basic systems to build the game on,
+with one test level to walk around in and a few people to talk to. The game is
+to be set in a 1980s American town and a cyberpunk-style future world. "Machi"
 (町, "town") is a codename.
 
-It's at an early stage: there's one test level to walk around in, with a few
-people to talk to.
+The art assets are from [KayKit](https://www.kaylousberg.com/) by Kay
+Lousberg. See [Art assets](#art-assets).
 
 ![The player talking to the shop keeper at a street corner](docs/screenshot.jpg)
 
@@ -51,10 +53,23 @@ for English.
 [AGENTS.md](AGENTS.md) describes the code, the asset pipeline and the
 conventions, for people as well as coding agents.
 
+## Art assets
+
+The characters, animations, buildings, roads and props are from
+[KayKit](https://www.kaylousberg.com/) asset packs by Kay Lousberg, under
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/). The source packs are
+in [`assets/`](assets), each with its `License.txt`:
+
+- [`assets/KayKit_Characters/`](assets/KayKit_Characters): the characters and
+  their animations.
+- [`assets/KayKit_City_Builder_Bits_1.0/`](assets/KayKit_City_Builder_Bits_1.0):
+  KayKit City Builder Bits, for the buildings, roads and props.
+
+The game uses versions converted from these packs, in `Machi/assets/`. The
+speech bubble images aren't from KayKit; `tools/make_bubble_images.py`
+generates them.
+
 ## License
 
-The code is under the [MIT license](LICENSE).
-
-The characters, animations, buildings, roads and props are by
-[Kay Lousberg (KayKit)](https://www.kaylousberg.com/), under
-[CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+The code is under the [MIT license](LICENSE). The KayKit art assets are under
+CC0, as above.
