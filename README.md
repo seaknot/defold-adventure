@@ -63,6 +63,19 @@ quad, so the ground and roads follow the grid. The code is in
 [AGENTS.md](AGENTS.md) explains it in detail, under "Ground and blocks on an
 irregular grid".
 
+## UI in the web build
+
+In the web build, the speech bubbles and the talk prompt are HTML over the
+game canvas, instead of the Defold GUI the other builds use, so the browser's
+fonts can show Japanese. Lua sends what to show with `html5.run`, and the page
+reports only mouse clicks and hovers back; the keyboard and gamepad stay with
+the game. The canvas stretches to fill the page, and the overlay follows it,
+with sizes in percent of the canvas height, so the bubbles scale with the
+window. The page side is in
+[`Machi/bundle/web/hud/`](Machi/bundle/web/hud) and the Lua side in
+[`Machi/dialog/html_view.lua`](Machi/dialog/html_view.lua);
+[AGENTS.md](AGENTS.md) explains it under "HTML HUD (web builds)".
+
 ## Art assets
 
 The characters, animations, buildings, roads and props are from
