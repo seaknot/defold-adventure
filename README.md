@@ -52,6 +52,17 @@ for English.
 [AGENTS.md](AGENTS.md) describes the code, the asset pipeline and the
 conventions, for people as well as coding agents.
 
+## How the level is built
+
+The level is built when it loads, on an irregular grid of quads, the way
+Townscaper does it. Each grid point has a kind of ground, such as grass, water
+or road, and each quad gets a piece chosen by the kinds at its four corners.
+Every piece is a model made for a square cell; a vertex shader bends it to its
+quad, so the ground and roads follow the grid. The code is in
+[`Machi/levels/blocks/`](Machi/levels/blocks), and
+[AGENTS.md](AGENTS.md) explains it in detail, under "Ground and blocks on an
+irregular grid".
+
 ## Art assets
 
 The characters, animations, buildings, roads and props are from
