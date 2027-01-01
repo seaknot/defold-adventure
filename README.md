@@ -3,8 +3,7 @@
 A skeleton for an isometric-style 3D adventure game, made with
 [Defold](https://defold.com/). It has the basic systems to build the game on,
 with one test level to walk around in and a few people to talk to. The game is
-to be set in a 1980s American town and a cyberpunk-style future world. "Machi"
-(町, "town") is a codename.
+to be set in a 1980s American town. "Machi" (町, "town") is a codename.
 
 The art assets are from [KayKit](https://www.kaylousberg.com/) by Kay
 Lousberg. See [Art assets](#art-assets).
